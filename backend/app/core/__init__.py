@@ -1,0 +1,1 @@
+"""Backend core package: configuration and settings."""
