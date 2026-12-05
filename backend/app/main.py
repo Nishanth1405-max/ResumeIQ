@@ -7,7 +7,7 @@ development, and mounts the v1 API routers (health only at this stage).
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1.endpoints import health
+from app.api.v1.endpoints import health, resumes
 from app.core.config import (
     APP_DESCRIPTION,
     APP_NAME,
@@ -36,6 +36,7 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(health.router, prefix="/api/v1")
+    app.include_router(resumes.router, prefix="/api/v1")
 
     return app
 
