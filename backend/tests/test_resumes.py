@@ -5,6 +5,7 @@ containing actual extractable text. No private data or real resumes are used.
 """
 
 import io
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
@@ -13,7 +14,7 @@ from app.main import app
 
 client = TestClient(app)
 
-FIXTURE_PATH = "backend/tests/fixtures/sample_resume.pdf"
+FIXTURE_PATH = Path(__file__).parent / "fixtures" / "sample_resume.pdf"
 
 
 def _read_fixture() -> bytes:
