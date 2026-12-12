@@ -1,9 +1,26 @@
 """Integration tests for the matching engine module."""
 
+from unittest.mock import Mock, patch
+
+import numpy as np
 import pytest
 
 from app.ml.matching_engine import compute_resume_job_match
+from app.ml.semantic_embedding import reset_model_for_testing
 from app.ml.skill_extraction import extract_skills
+
+
+@pytest.fixture(autouse=True)
+def _mock_semantic_model(monkeypatch):
+    """Prevent real SentenceTransformer loading/download for all tests."""
+    import app.ml.semantic_embedding as se
+
+    mock = Mock()
+    mock.encode.return_value = np.full(384, 0.5, dtype=np.float32)
+    monkeypatch.setattr(se, "SentenceTransformer", Mock(return_value=mock))
+    reset_model_for_testing()
+    yield
+    reset_model_for_testing()
 
 
 def test_compute_resume_job_match_normal_pair():
@@ -264,3 +281,73 @@ def test_compute_resume_job_match_end_to_end_consistency():
     assert matched_set & missing_set == set()
     assert matched_set & extra_set == set()
     assert missing_set & extra_set == set()
+
+
+def _make_embedding(value: float = 0.5) -> np.ndarray:
+    """Return a deterministic 384-dimensional float32 embedding."""
+    return np.full(384, value, dtype=np.float32)
+
+
+@patch("app.ml.matching_engine.encode_pair")
+def test_compute_resume_job_match_has_semantic_similarity(mock_encode_pair):
+    """Result includes semantic_similarity nested dict and top-level alias."""
+    mock_encode_pair.return_value = (_make_embedding(), _make_embedding())
+
+    result = compute_resume_job_match("Python developer", "Python engineer")
+
+    assert "semantic_similarity" in result
+    assert "semantic_similarity_score" in result
+    assert isinstance(result["semantic_similarity_score"], float)
+
+
+@patch("app.ml.matching_engine.encode_pair")
+def test_compute_resume_job_match_semantic_similarity_fields(mock_encode_pair):
+    """Nested semantic_similarity contains expected fields."""
+    mock_encode_pair.return_value = (_make_embedding(), _make_embedding())
+
+    result = compute_resume_job_match("Python developer", "Python engineer")
+
+    sem = result["semantic_similarity"]
+    assert "similarity_score" in sem
+    assert "is_zero_vector" in sem
+    assert "resume_embedding_shape" in sem
+    assert "job_embedding_shape" in sem
+    assert "resume_is_empty" in sem
+    assert "job_is_empty" in sem
+
+
+@patch("app.ml.matching_engine.encode_pair")
+def test_compute_resume_job_match_semantic_empty_inputs(mock_encode_pair):
+    """Empty inputs yield zero semantic similarity without encoding."""
+    # None for empty resume, valid embedding for job description
+    mock_encode_pair.return_value = (None, _make_embedding())
+
+    result = compute_resume_job_match("", "Python developer")
+
+    assert result["semantic_similarity_score"] == 0.0
+    assert result["semantic_similarity"]["is_zero_vector"] is True
+
+
+@patch("app.ml.matching_engine.encode_pair")
+def test_compute_resume_job_match_semantic_identical_texts(mock_encode_pair):
+    """Identical inputs produce semantic similarity score of 1.0."""
+    embedding = _make_embedding(1.0)
+    mock_encode_pair.return_value = (embedding, embedding)
+
+    result = compute_resume_job_match("Python developer", "Python developer")
+
+    assert result["semantic_similarity_score"] == pytest.approx(1.0, abs=1e-6)
+
+
+@patch("app.ml.matching_engine.encode_pair")
+def test_compute_resume_job_match_tfidf_unchanged(mock_encode_pair):
+    """Existing TF-IDF similarity keys remain present and unchanged."""
+    mock_encode_pair.return_value = (_make_embedding(), _make_embedding())
+
+    result = compute_resume_job_match("Python developer", "Python engineer")
+
+    assert "similarity" in result
+    assert "similarity_score" in result
+    assert isinstance(result["similarity_score"], float)
+    assert 0.0 <= result["similarity_score"] <= 1.0
+    assert "is_zero_vector" in result["similarity"]

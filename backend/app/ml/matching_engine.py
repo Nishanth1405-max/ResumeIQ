@@ -1,16 +1,19 @@
 """Matching engine for resume and job-description analysis.
 
 Combines preprocessing, skill extraction, TF-IDF vectorization, cosine
-similarity, and skill gap analysis into a single structured result.
+similarity, semantic embedding similarity (all-MiniLM-L6-v2), and skill
+gap analysis into a single structured result.
 
-Only existing app.ml modules are reused; no new ML models or external
-dependencies are introduced.
+TF-IDF and semantic similarity are computed independently and exposed
+as separate output fields.
 """
 
 from app.ml.preprocessing import preprocess_text
 from app.ml.skill_extraction import extract_skills
 from app.ml.vectorization import vectorize_resume_job_pair
 from app.ml.similarity import compute_resume_job_similarity
+from app.ml.semantic_embedding import encode_pair
+from app.ml.semantic_similarity import compute_semantic_similarity
 from app.ml.skill_gap import compute_skill_gap
 
 
@@ -87,6 +90,19 @@ def compute_resume_job_match(
     # --- Cosine similarity from shared TF-IDF vectors ---
     similarity = compute_resume_job_similarity(vectorization_result)
 
+    # --- Semantic embeddings using pretrained all-MiniLM-L6-v2 ---
+    semantic_embeddings = encode_pair(
+        resume_preprocessed_text,
+        job_preprocessed_text,
+    )
+    semantic_result = {
+        "resume_embedding": semantic_embeddings[0],
+        "job_embedding": semantic_embeddings[1],
+        "resume_is_empty": resume_preprocessed["is_empty"],
+        "job_is_empty": job_preprocessed["is_empty"],
+    }
+    semantic_similarity = compute_semantic_similarity(semantic_result)
+
     # --- Skill gap analysis ---
     skill_gap = compute_skill_gap(resume_skills, job_skills)
 
@@ -104,4 +120,6 @@ def compute_resume_job_match(
         "skill_gap": skill_gap,
         "similarity_score": similarity["similarity_score"],
         "skill_coverage_ratio": skill_gap["skill_coverage_ratio"],
+        "semantic_similarity": semantic_similarity,
+        "semantic_similarity_score": semantic_similarity["similarity_score"],
     }
